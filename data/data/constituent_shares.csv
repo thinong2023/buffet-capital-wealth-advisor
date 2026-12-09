@@ -1,0 +1,9 @@
+symbol,effective_date,shares,source_url,note
+VIC,2022-01-27,3813935561,https://vsdc.vn/en/ad/147879,Common shares
+VIC,2023-12-21,3823661561,https://vsdc.vn/vi/ad/166841,Common shares; effective date proxy from nmquan.vn
+VIC,2025-08-21,3853015512,https://nmquan.vn/data/ma/VIC/ho-so,Common shares; effective date proxy
+VIC,2025-12-05,7706031024,https://www.bsc.com.vn/lich-su-kien/VIC_20251208_STOCK_DIV/,1-to-1 bonus; ex-date proxy
+VIC,2026-07-10,7762186429,https://vsdc.vn/vi/ad/198672,Common shares post conversion; effective date proxy from nmquan.vn
+VHM,2021-09-15,4354367488,https://nmquan.vn/data/ma/VHM/ho-so,Common shares previous listing
+VHM,2024-11-21,4107412004,https://vsdc.vn/vi/s-detail/6951,Buyback; effective date proxy from nmquan.vn
+VHM,2026-08-06,8214824008,https://vsdc.vn/vi/ad/198392,1-to-1 stock dividend; ex-date proxy

@@ -1,0 +1,23 @@
+ticker,provider,report_date,period,metric,value,unit,source_url
+TCB,Mirae Asset Vietnam,2026-11-13,2026E,BVPS,18695,VND/share,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,2027F,BVPS,22012,VND/share,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,2026E,EPS,2820,VND/share,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,2027F,EPS,3466,VND/share,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,2027F,ROE,17.0,percent,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,2027F,NPATMI,36956,VND bn,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,2026E,Target P/B,1.44,x,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,Mirae Asset Vietnam,2026-11-13,Target price,Published target,25800,VND/share,https://masvn.com/api/attachment/file/1794557986572-20261113TCB_EN.pdf
+TCB,DSC,2026-11-18,2027F,Target P/B,1.3,x,https://www.dsc.com.vn/bao-cao-phan-tich/tcb_capnhat26q3
+TCB,DSC,2026-11-18,2027F,PBT,42074,VND bn,https://www.dsc.com.vn/bao-cao-phan-tich/tcb_capnhat26q3
+TCB,DSC,2026-11-18,2027F,Published target,27700,VND/share,https://www.dsc.com.vn/bao-cao-phan-tich/tcb_capnhat26q3
+TCB,Vietcap,2026-11-16,2027F,Published target,31100,VND/share,https://www.vietcap.com.vn/en/research-center/tcb-buy-45-3-infrastructure-financing-drives-growth-upside-from-re-recovery-update
+BMP,ACBS,2026-10-22,2026F,NPAT,1309,VND bn,https://acbs.com.vn/en/report/flash-note-bmp-buy-2
+BMP,ACBS,2026-10-22,2026F,Revenue,6174,VND bn,https://acbs.com.vn/en/report/flash-note-bmp-buy-2
+BMP,ACBS,2026-10-22,2027F,Published target,168000,VND/share,https://acbs.com.vn/en/report/flash-note-bmp-buy-2
+BMP,Vietcap,2026-06-17,2027 mid-year,Published target,163000,VND/share,https://www.vietcap.com.vn/en/research-center/bmp-buy-21-1-resilient-2026-earnings-high-cash-dividend-attractive-valuation-update
+BMP,Vietcap,2026-06-17,2027 mid-year,Target P/E,11,x,https://www.vietcap.com.vn/en/research-center/bmp-buy-21-1-resilient-2026-earnings-high-cash-dividend-attractive-valuation-update
+BMP,Vietcap,2026-06-17,2026F,DPS,15500,VND/share,https://www.vietcap.com.vn/en/research-center/bmp-buy-21-1-resilient-2026-earnings-high-cash-dividend-attractive-valuation-update
+BMP,Algolab research,2026-12-02,2026F,EPS,15244,VND/share,https://workspace.algolab.vn/report/ticker/BMP/BMP-20261202-AlgolabX-phan-tich
+BMP,Algolab research,2026-12-02,2027F,EPS,14952,VND/share,https://workspace.algolab.vn/report/ticker/BMP/BMP-20261202-AlgolabX-phan-tich
+BMP,Algolab research,2026-12-02,2027F,NPATMI,1224.6,VND bn,https://workspace.algolab.vn/report/ticker/BMP/BMP-20261202-AlgolabX-phan-tich
+BMP,Algolab research,2026-12-02,2027F,Revenue,5736.8,VND bn,https://workspace.algolab.vn/report/ticker/BMP/BMP-20261202-AlgolabX-phan-tich
