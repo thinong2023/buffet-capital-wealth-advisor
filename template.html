@@ -64,14 +64,17 @@ function setParam(k,v,min,max,integer=false){if(v!==''&&Number.isFinite(+v)){str
 function setHolding(i,v){if(v!==''&&Number.isFinite(+v))holdings[i]=Math.max(0,+v);render()}
 function setNAV(v){if(v!==''&&Number.isFinite(+v)){let t=holdings.reduce((s,x)=>s+x,0);holdings=(t?holdings.map(x=>x/t):W).map(x=>x*Math.max(0,+v));}render()}
 function setTradeScenario(v){tradeScenario=v==='Custom'?'Custom':+v;if(v!=='Custom')stress.mult=+v;render()}
-function resetParams(){stress={capital:1500,contribution:15,target:3000,months:36,savings:6.5,floor:40,gold:15,vol:100,mult:100};tradeScenario=100;tradeScale=[100,100,100];month=Math.min(month,36);render()}
+function resetParams(){stress={capital:1500,contribution:15,target:3000,months:36,savings:6.5,floor:40,gold:15,vol:100,mult:100};tradeScenario=100;optimizationMode="Balanced";tradeScale=[100,100,100];month=Math.min(month,36);render()}
 const clean=x=>Number(x.toFixed(2));
 function field(label,value,handler,min=0,max=null,step='any'){return '<label>'+label+'<input type="number" min="'+min+'" '+(max===null?'':'max="'+max+'"')+' step="'+step+'" value="'+clean(value)+'" onchange="'+handler+'"></label>'}
 function buyLimit(h,i,floor,cap){const t=h.reduce((s,v)=>s+v,0),f=.002;return Math.max(0,Math.min(Math.max(0,h[3]-floor*t)/(1+f-f*floor),Math.max(0,cap*t-h[i])/(1+f*cap)))}
 function signalTrades(h,lock,order=[0,1,2],start=h){let a=start.slice(),actions=[],reason=[],delta=[0,0,0],cap=i=>i===2?stress.gold/100:.25;for(const i of order){let z=zs[i],baseline=D.z[i],act='HOLD',why='Within monitoring band',d=0;if(lock){act='LOCK-IN';d=-a[i];why='Goal funding threshold met'}else if(month>=stress.months){act='HORIZON END';why='Review funding gap'}else if(theses[i]==='Deteriorated'){act='REVIEW EXIT';d=-a[i];why='Thesis deteriorated'}else if(z>2){act='REVIEW SELL';d=-Math.min(a[i],a[i]*tradeScale[i]/100);why='Above +2σ; profit-taking'}else if(z>=1){act='REVIEW TRIM';d=-Math.min(a[i],.2*a[i]*tradeScale[i]/100);why='At least +1σ'}else if(z<baseline){if(theses[i]==='Intact'){act='REVIEW BUY';let max=buyLimit(a,i,stress.floor/100,cap(i));d=0;why='Thesis intact; optimizer determines size'}else{act='REVIEW THESIS';why='Below initial Z-score'}}actions[i]=act;reason[i]=why;delta[i]=d;a[i]+=d;a[3]-=d+Math.abs(d)*.002;}return {a,actions,reason,delta}}
 function parameterHTML(total){const f=(k,l,min,max,int=false)=>field(l,stress[k],"setParam('"+k+"',this.value,"+min+","+max+","+int+")",min,max,int?1:'any');return panel('Client & Market Parameters','<div class="row">'+field('Current NAV (VND m)',total/1e6,'setNAV(this.value)')+field('Months Invested',month,'month=Math.round(Math.max(0,Math.min(stress.months,+this.value)));render()',0,stress.months,1)+f('target','Financial goal (VND m)',1,1000000)+f('contribution','Monthly contribution (VND m)',0,100000)+f('months','Total horizon (months)',1,120,true)+f('savings','Savings rate (%)',0,100)+f('floor','Savings floor (%)',0,100)+f('gold','Gold cap (%)',0,100)+f('vol','Volatility Multiplier (%)',0.01,1000)+'<label>Market scenario'+dropdown(['50','100','125','Custom'],String(tradeScenario),'setTradeScenario',['Bear','Base','Bull','Custom'])+'</label>'+(tradeScenario==='Custom'?f('mult','Risky return multiplier (%)',-100,500):'')+'<button onclick="resetParams()">Reset parameters</button></div><div class="row" style="margin-top:15px">'+names.map((n,i)=>field(n+' holdings (VND m)',holdings[i],'setHolding('+i+',this.value)')).join('')+'</div>')}
+let optimizationMode="Balanced", hybridCache=null;
+const optimizationModes=["Balanced","Return priority","Goal probability priority","Volatility & downside priority"];
+function setOptimizationMode(v){optimizationMode=v;render()}
 let approvedTradeKey=null, approvedRows=[];
-function tradeApprovalKey(){return JSON.stringify([holdings,month,stress,zs,theses,tradeScenario,tradeScale])}
+function tradeApprovalKey(){return JSON.stringify([holdings,month,stress,zs,theses,tradeScenario,tradeScale,optimizationMode])}
 function syncApproval(){if(approvedTradeKey!==tradeApprovalKey()){approvedRows=[];approvedTradeKey=tradeApprovalKey();window.tradeSnapshot=null}}
 function setAssetScale(i,v){if(v!==''&&Number.isFinite(+v))tradeScale[i]=Math.max(0,Math.min(100,+v));render()}
 function approveAsset(i,lock){syncApproval();if(i!==3)approvedRows=approvedRows.filter(j=>j!==3);if(!approvedRows.includes(i))approvedRows.push(i);render()}
@@ -82,11 +85,70 @@ function applyTrades(h,d){let a=h.slice(),fee=d.reduce((s,v)=>s+Math.abs(v)*.002
 function integratedProposal(h,lock,R,C){
  const saved=tradeScale;tradeScale=[100,100,100];const base=signalTrades(h,lock);tradeScale=saved;
  const k=stress.months-month,n=sum(base.a),q=k>0&&n>0?required(n/1e6,stress.contribution,k,stress.target):null;
- const result=signalOptimization(h,base.a,lock,R,C,q);
+ const original=signalOptimization(h,base.a,lock,R,C,q);
+ const hybrid=hybridOptions(h,base,lock,R,C,q,original);
+ const result=hybrid?{...original,opt:hybrid.chosen,status:hybrid.chosen.ret>=hybrid.chosen.required-1e-7?optimizationMode.toUpperCase():"RETURN SHORTFALL"}:original;
  const target=result.opt?result.opt.holdings:base.a;
  const full=target.slice(0,3).map((v,i)=>Math.abs(v-h[i])<.01?0:v-h[i]);
  const delta=full.map((v,i)=>v*(lock?1:tradeScale[i]/100));
- return {base,result,full,delta};
+ return {base,result,full,delta,hybrid};
+}
+// Exact terminal wealth factors for the same paired block-bootstrap paths as Trade Impact.
+function terminalFactors(R){
+ const k=Math.max(0,stress.months-month),rate=stress.savings/100,scale=stress.vol/100,drift=R.slice(0,3).map(x=>Math.log1p(x)/12),g=(1+rate)**(1/12);
+ let cash=0;for(let n=0;n<k;n++)cash=cash*g+stress.contribution*1e6;
+ return {cash,rows:D.blocks.map((blocks,path)=>{let f=[1,1,1,g**k];for(let n=0;n<k;n++){let block=Math.floor(n/3),b=block<12?blocks[block]:extraBlock(path,block),offset=[0,4,8][n%3],len=[4,4,5][n%3];for(let j=0;j<3;j++){let z=0;for(let t=0;t<len;t++)z+=D.shocks[b+offset+t][j]*scale;f[j]*=Math.exp(z+drift[j]);}}return f;})};
+}
+function evaluateCandidate(a,R,C,f){
+ const n=sum(a),w=a.map(v=>v/n),ret=dot(w,R),vol=Math.sqrt(Math.max(0,variance(w,C))),values=f.rows.map(row=>dot(row,[a[0],a[1],a[2],a[3]])+f.cash).sort((a,b)=>a-b),j=(values.length-1)*.05,i=Math.floor(j);
+ return {holdings:a,w,ret,vol,prob:values.filter(v=>v>=stress.target*1e6).length/values.length,p5:values[i]+(values[i+1]-values[i])*(j-i),required:required(n/1e6,stress.contribution,stress.months-month,stress.target)};
+}
+function hybridOptions(h,base,lock,R,C,q,original){
+ if(lock||month>=stress.months||!Number.isFinite(q)||sum(base.a)<=0)return null;
+ const key=JSON.stringify([h,base.actions,stress,month,theses,zs,R]);
+ if(hybridCache?.key===key)return {...hybridCache.data,chosen:hybridCache.data.options[optimizationModes.indexOf(optimizationMode)]};
+ const f=terminalFactors(R),before=evaluateCandidate(h,R,C,f),seed=base.a,baseEval=evaluateCandidate(seed,R,C,f),candidates=[];
+ function add(a){const d=a.slice(0,3).map((v,i)=>v-h[i]);if(!validFunding(h,a,d,false))return;const o=evaluateCandidate(a,R,C,f);if(o.ret-1.645*o.vol>=-.15-1e-8)candidates.push(o);}
+ add(seed);
+ if(original.opt)add(original.opt.holdings);
+ // Cash-first: if tactical sales alone meet required return, do not add risky exposure.
+ if(baseEval.ret<q-1e-8){
+ const priority=base.actions.map((v,i)=>theses[i]!=="Intact"?0:v==="REVIEW BUY"?1:v==="HOLD"?2:0);
+ const eligible=priority.map((p,i)=>p>0&&R[i]>R[3]&&buyLimit(seed,i,stress.floor/100,i===2?stress.gold/100:stockCap(i,seed))>1);
+ const buy=eligible.some((x,i)=>x&&priority[i]===1);
+ // Preserve BUY priority; permit HOLD only after the existing optimizer needs HOLD fallback or BUY has no headroom.
+ const allowHold=!buy||original.status.includes("HOLD")||original.status==="RETURN SHORTFALL";
+ const n=sum(seed);
+ for(let t=0;t<=100;t++){
+  let fee=0,o=null;
+  for(let it=0;it<8;it++){
+   const net=n-fee,lo=seed.slice(0,3).map(x=>x/net).concat(stress.floor/100),hi=[stockCap(0,seed),stockCap(1,seed),stress.gold/100,1];
+   for(let i=0;i<3;i++)if(buy&&allowHold&&priority[i]===1&&original.opt)lo[i]=Math.max(lo[i],original.opt.holdings[i]/net);
+   for(let i=0;i<3;i++)if(!eligible[i]||(priority[i]===2&&!allowHold))hi[i]=lo[i];else if(lo[i]>hi[i]&&seed[i]/n<=hi[i]+.001)hi[i]=lo[i];
+   if(lo.some((x,i)=>x>hi[i]+1e-8)||sum(lo)>1+1e-8){o=null;break;}
+   let max=lo.slice(),left=1-sum(lo);for(const i of [0,1,2,3].sort((i,j)=>R[j]-R[i])){const d=Math.min(left,hi[i]-lo[i]);max[i]+=d;left-=d;}
+   if(left>1e-8){o=null;break;}
+   const target=dot(lo,R)+(1-sum(lo))*R[3]+t/100*(dot(max,R)-dot(lo,R)-(1-sum(lo))*R[3]);
+   o=optimise(target,R,C,lo,hi);if(!o)break;
+   const a=o.w.map(w=>w*net),next=.002*a.slice(0,3).reduce((z,v,i)=>z+Math.max(0,v-seed[i]),0);
+   if(Math.abs(next-fee)<.01){add(a);break;}fee=next;
+  }
+ }
+ }
+ if(!candidates.length)return null;
+ const feasible=candidates.filter(x=>x.ret>=x.required-1e-7),pool=feasible.length?feasible:candidates;
+ const norm=(x,k,reverse=false)=>{let v=pool.map(o=>o[k]),lo=Math.min(...v),hi=Math.max(...v);return hi-lo<1e-12?.5:(reverse?hi-x[k]:x[k]-lo)/(hi-lo)};
+ const rank=score=>pool.slice().sort((a,b)=>score(b)-score(a)||a.vol-b.vol)[0];
+ const risk=x=>(norm(x,"vol",true)+norm(x,"p5"))/2;
+ const options=[rank(x=>-((1-norm(x,"ret"))**2+(1-norm(x,"prob"))**2+((1-norm(x,"vol",true))**2+(1-norm(x,"p5"))**2)/2)/3),rank(x=>x.ret),rank(x=>x.prob),rank(risk)];
+ const data={before,options,count:candidates.length};hybridCache={key,data};
+ return {...data,chosen:options[optimizationModes.indexOf(optimizationMode)]};
+}
+function hybridPanel(p){
+ const mode='<label>Optimization strategy'+dropdown(optimizationModes,optimizationMode,'setOptimizationMode')+'</label>';
+ if(!p.hybrid)return panel('Hybrid Optimization',mode+'<p>Goal lock-in, horizon end or no feasible candidate: signal rules take precedence.</p>');
+ const {before,options}=p.hybrid,change=(x,y)=>((x-y)*100>=0?'+':'')+((x-y)*100).toFixed(2)+' pp';
+ return panel('Hybrid Optimization',mode+'<p>Compare model-selected candidates before approval (100% trade size). Changing strategy resets approvals. Candidates meeting the required return are preferred; when none meet it, a shortfall remains. Actual approved trades may differ if trade sizes are adjusted.</p>'+table(['Strategy','TCB / BMP / Gold / Savings','Expected return','Goal probability','Annual volatility','Downside P5','Trade-off vs before trade'],options.map((o,i)=>[optimizationModes[i]+(optimizationModes[i]===optimizationMode?' · SELECTED':''),o.w.map(pct).join(' / '),pct(o.ret),pct(o.prob),pct(o.vol),bn(o.p5),'Return '+change(o.ret,before.ret)+'; probability '+change(o.prob,before.prob)+'; volatility '+change(o.vol,before.vol)+'; P5 '+bn(o.p5-before.p5)]))+'<p><b>Advisor consultation required:</b> Discuss the selected strategy’s return, goal probability, concentration risk and potential downside with the client before approving. Model projections are estimates, not guarantees.</p>');
 }
 function stockCap(i,a){return a[1-i]<.01&&a[i]>=.01?.45:.25}
 function validFunding(h,a,delta,lock){const n=sum(a);return n>0&&a.every(v=>v>=-0.01)&&(lock|| (a[3]>=(delta.some(v=>v>0)?stress.floor/100:Math.min(h[3]/sum(h),stress.floor/100))*n-.01&&delta.every((v,i)=>v<=0||a[i]<=n*(i===2?stress.gold/100:stockCap(i,a))+.01)))}
@@ -99,9 +161,9 @@ pages['Trade Advisor']=()=>{
  let rows=names.slice(0,3).map((n,i)=>[n,'<input aria-label="'+n+' Z-score" type="number" step="any" value="'+zs[i].toFixed(5)+'" onchange="zs['+i+']=+this.value;render()">','<select onchange="theses['+i+']=this.value;render()">'+['Pending','Intact','Deteriorated'].map(t=>'<option '+(theses[i]===t?'selected':'')+'>'+t+'</option>').join('')+'</select>','<span class="pill" title="'+(p.base.actions[i]==='HOLD'&&actions[i]==='REVIEW BUY'?'Buy from optimization; eligible Hold fallback':p.base.actions[i]==='REVIEW BUY'&&actions[i]==='HOLD'?'Buy opportunity; no allocation proposed':p.base.reason[i])+'">'+actions[i]+'</span>',m(p.delta[i]),pct(p.delta[i]/total),lock?'100%':field('',tradeScale[i],'setAssetScale('+i+',this.value)',0,100),rowApproval(i,lock,total)]);
  let funding=(approvedRows.some(i=>i<3)?selected.a[3]:plan.a[3])-h[3]; rows.push(['Savings','—','—','FUNDING',m(funding),pct(funding/total),'Auto',rowApproval(3,lock,total)]);
  if(!ready)window.tradeSnapshot=null;
- return heading('Trade Advisor','')+parameterHTML(total)+metrics([['Goal lock-in reserve',bn(res)],['Reserve coverage',res>0?pct(net/res):'Covered'],['Reserve surplus / shortfall',bn(net-res)],['Remaining horizon',k+' months'],['Recommended Action',act]])+panel('Asset Signals & Proposed Trades', '<small>Proposed trades reflect the adjustment percentage. Savings shows full proposed funding until asset rows are selected; then it shows funding for selected rows, including fees. Approve Savings last.</small>'+table(['Asset','Current Z','Thesis review','Signal','Proposed trade (VND m)','% of NAV','Adjust trade (%)','Approval'],rows)+'<p>Proposed transaction fee: '+m(plan.fee)+' · Selected funding: '+m(selected.a[3]-h[3])+' · Selected fee: '+m(selected.fee)+'</p><p>Allocation status: '+p.result.status+'</p>')+(ready?tradeImpact(h,selected.a,approved,selected.fee,lock):panel('Portfolio Impact Assessment','<p>Awaiting valid asset and Savings approvals. '+(!validFunding(h,selected.a,approved,lock)?'Selected trades exceed portfolio limits; approve funding sales or reduce purchases.':'')+'</p>'))+method(strategyMethod(C));
+ return heading('Trade Advisor','')+parameterHTML(total)+hybridPanel(p)+metrics([['Goal lock-in reserve',bn(res)],['Reserve coverage',res>0?pct(net/res):'Covered'],['Reserve surplus / shortfall',bn(net-res)],['Remaining horizon',k+' months'],['Recommended Action',act]])+panel('Asset Signals & Proposed Trades', '<small>Proposed trades reflect the adjustment percentage. Savings shows full proposed funding until asset rows are selected; then it shows funding for selected rows, including fees. Approve Savings last.</small>'+table(['Asset','Current Z','Thesis review','Signal','Proposed trade (VND m)','% of NAV','Adjust trade (%)','Approval'],rows)+'<p>Proposed transaction fee: '+m(plan.fee)+' · Selected funding: '+m(selected.a[3]-h[3])+' · Selected fee: '+m(selected.fee)+'</p><p>Allocation status: '+p.result.status+'</p>')+(ready?tradeImpact(h,selected.a,approved,selected.fee,lock):panel('Portfolio Impact Assessment','<p>Awaiting valid asset and Savings approvals. '+(!validFunding(h,selected.a,approved,lock)?'Selected trades exceed portfolio limits; approve funding sales or reduce purchases.':'')+'</p>'))+method(strategyMethod(C));
 }
-function strategyMethod(C){return '<p><b>Strategy logic map</b></p><p>1. Client inputs → calculate remaining horizon and lock-in reserve.<br>2. If net liquidation wealth covers reserve, propose exit of all risky assets; approve together.<br>3. Otherwise review thesis: deteriorated → exit; Z &gt; +2 → Review Sell (propose selling 100% of the holding, subject to advisor approval and adjustment); +1 ≤ Z ≤ +2 → trim 20%; Z below initial threshold with intact thesis → Buy; pending → Review Thesis; otherwise Hold.<br>4. Transfer proceeds from exits, sells and trims to Savings first. Keep proceeds in Savings if required return is met; otherwise, if expected return falls short, minimize variance with Buy priority, then eligible Intact Hold assets; no new funds to Trim, Sell, Exit, Review Thesis or Lock-in. No fixed buy size. Final displayed signal is Review Buy for any positive proposed purchase (including Hold fallback); an unallocated Buy opportunity displays Hold. Internal Z-score priority remains unchanged.<br>5. Advisor scales proposed amounts 0–100%; Savings funds net trades and fees. Approve asset rows and Savings; check limits.<br>6. Compare approved portfolio against unchanged holdings and simulate both with shared shocks.</p><p><b>Models &amp; formulas</b><br>Z = log-price trend residual / residual SD.<br>Reserve = max(0, (goal − FV of future contributions at 4.5%) / 1.045^(remaining months/12)).<br>Required return solves goal = NAV × (1+r)^(months/12) + monthly contribution × annuity factor.<br>Expected annual return = Σ(wᵢμᵢ); expected annual money gain = NAV × expected annual return.<br>Variance = wᵀΣw; annual volatility = √variance; annual covariance = 52 × sample weekly covariance; risky volatility multiplier scales covariance by its square.<br>Optimizer: minimize variance for required return, long only, sum of weights = 1, savings floor, stock cap 25% when both stocks remain; 45% (higher concentration risk) for the remaining stock when the other stock is fully liquidated; gold cap, normal downside constraint R − 1.645σ ≥ −15%.<br>Transaction fee = 0.2% × sum of absolute risky trades. Adjusted NAV = current NAV − fees.<br>Monte Carlo: 5,000 paired paths using 13-week jointly resampled historical centered shocks, monthly contributions to savings; hold positions after the initial approved trades (no subsequent tactical trades). Goal probability = fraction of terminal paths reaching goal; P5/P50/P95 = empirical percentiles. Conditional projections, not guarantees.</p>'+covHTML(C)}
+function strategyMethod(C){return '<p><b>Strategy logic map</b></p><p>1. Client inputs → calculate remaining horizon and lock-in reserve.<br>2. If net liquidation wealth covers reserve, propose exit of all risky assets; approve together.<br>3. Otherwise review thesis: deteriorated → exit; Z &gt; +2 → Review Sell (propose selling 100% of the holding, subject to advisor approval and adjustment); +1 ≤ Z ≤ +2 → trim 20%; Z below initial threshold with intact thesis → Buy; pending → Review Thesis; otherwise Hold.<br>4. Transfer proceeds from exits, sells and trims to Savings first. Keep proceeds in Savings if required return is met; otherwise, if expected return falls short, minimize variance with Buy priority, then eligible Intact Hold assets; no new funds to Trim, Sell, Exit, Review Thesis or Lock-in. No fixed buy size. Final displayed signal is Review Buy for any positive proposed purchase (including Hold fallback); an unallocated Buy opportunity displays Hold. Internal Z-score priority remains unchanged.<br>5. Advisor scales proposed amounts 0–100%; Savings funds net trades and fees. Approve asset rows and Savings; check limits.<br>6. Compare approved portfolio against unchanged holdings and simulate both with shared shocks.</p><p><b>Models &amp; formulas</b><br>Z = log-price trend residual / residual SD.<br>Reserve = max(0, (goal − FV of future contributions at 4.5%) / 1.045^(remaining months/12)).<br>Required return solves goal = NAV × (1+r)^(months/12) + monthly contribution × annuity factor.<br>Expected annual return = Σ(wᵢμᵢ); expected annual money gain = NAV × expected annual return.<br>Variance = wᵀΣw; annual volatility = √variance; annual covariance = 52 × sample weekly covariance; risky volatility multiplier scales covariance by its square.<br>Hybrid optimizer: compare up to 101 mean-variance target-return candidates plus the cash-first and original MPT options using the same 5,000 terminal paths. Prefer candidates meeting required return; if none, report shortfall. Balanced minimizes equal-weight squared distance from the best normalized return, goal probability and risk scores (risk loss averages squared shortfalls for volatility and P5). Return priority maximizes expected return; Goal probability priority maximizes simulated success; Volatility & downside priority maximizes risk score. Long only, sum of weights = 1, savings floor, stock cap 25% when both stocks remain; 45% (higher concentration risk) for the remaining stock when the other stock is fully liquidated; gold cap, normal downside constraint R − 1.645σ ≥ −15%.<br>Transaction fee = 0.2% × sum of absolute risky trades. Adjusted NAV = current NAV − fees.<br>Monte Carlo: 5,000 paired paths using 13-week jointly resampled historical centered shocks, monthly contributions to savings; hold positions after the initial approved trades (no subsequent tactical trades). Goal probability = fraction of terminal paths reaching goal; P5/P50/P95 = empirical percentiles. Conditional projections, not guarantees.</p>'+covHTML(C)}
 function signalOptimization(h,a,lock,R,C,req){
  const net=a.reduce((x,y)=>x+y,0),w=a.map(x=>x/net),signals=signalTrades(h,lock).actions;
  const priority=signals.map((v,i)=>theses[i]!=='Intact'?0:v==='REVIEW BUY'?1:v==='HOLD'?2:0);
