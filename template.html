@@ -78,50 +78,89 @@ function approveAsset(i,lock){syncApproval();if(holdings.reduce((a,b)=>a+b,0)>0)
 function revokeAsset(i,lock){if(lock)approvedRows=[];else approvedRows=approvedRows.slice(0,approvedRows.indexOf(i));window.tradeSnapshot=null;render()}
 function rowApproval(i,lock,total){const ok=approvedRows.includes(i);return '<button '+(total<=0?'disabled':'')+' onclick="'+(ok?'revokeAsset':'approveAsset')+'('+i+','+lock+')" '+(ok?'':'style="background:#4dd4ba;color:#0e1622;font-weight:700"')+'>'+(ok?'Revoke':lock?'Approve lock-in':'Approve')+'</button> '+(ok?'<span class="pill">APPROVED</span>':'<small>Pending</small>')}
 function approvedImpact(h,a,delta,fee,lock){
- if(!approvedRows.length){window.tradeSnapshot=null;return '<div class="section">'+panel('Portfolio Impact Assessment','<p class="muted">Awaiting approval. Approve an asset signal to calculate its portfolio impact.</p>')+'</div>';}
+ if(!approvedRows.length){window.tradeSnapshot=null;const n=h.reduce((x,y)=>x+y,0),R=mu.map((x,i)=>i===3?stress.savings/100:x*stress.mult/100),C=covariance(stress.vol/100),w=h.map(x=>x/n),cur={ret:dot(w,R),vol:Math.sqrt(Math.max(0,variance(w,C)))},req=month<stress.months?required(n/1e6,stress.contribution,stress.months-month,stress.target):null;return (n>0?'<div class="section">'+strategicReview(h,h,lock,R,C,req,req,null,cur,cur)+'</div>':'')+'<div class="section">'+panel('Portfolio Impact Assessment','<p class="muted">Awaiting approval. Approve an asset signal to calculate its portfolio impact.</p>')+'</div>';}
  return tradeImpact(h,a,delta,fee,lock);
 }
 pages['Trade Advisor']=()=>{syncApproval();let h=holdings.map(x=>Math.max(0,x)*1e6),total=h.reduce((a,b)=>a+b,0),net=total-.002*h.slice(0,3).reduce((a,b)=>a+b,0),res=reserve(month),lock=net>=res&&total>0,{a,delta}=signalTrades(h,lock,approvedRows),preview=names.slice(0,3).map((n,i)=>approvedRows.includes(i)?signalTrades(h,lock,approvedRows):signalTrades(h,lock,[i],a)),actions=preview.map((v,i)=>v.actions[i]),reason=preview.map((v,i)=>v.reason[i]),fee=delta.reduce((s,v)=>s+Math.abs(v)*.002,0),k=Math.max(0,stress.months-month),act=lock?'LOCK-IN':actions.includes('REVIEW EXIT')?'REVIEW EXIT':actions.includes('REVIEW TRIM')?'REVIEW TRIM':actions.includes('REVIEW BUY')?'REVIEW BUY':actions.includes('REVIEW THESIS')?'REVIEW THESIS':k===0?'HORIZON END':'HOLD / MONITOR';
 return heading('Trade Advisor','')+'<div class="section">'+parameterHTML(total)+'</div>'+metrics([['Goal lock-in reserve',bn(res)],['Reserve coverage',res>0?pct(net/res):'Covered'],['Reserve surplus / shortfall',bn(net-res)],['Remaining horizon',k+' months'],['Recommended Action','<span class="accent">'+act+'</span>']])+(total<=0?'<p class="notice">Enter positive holdings.</p>':'')+panel('Asset Signals',(lock?'<small>Goal Lock-in is approved as a portfolio-wide action; scale is fixed at 100%.</small>':'<small>Set trade size and approve each asset independently. Impact includes approved rows only.</small>')+table(['Asset','Initial Z','Current Z','Thesis review','Signal','Proposed trade (VND m)','Reason','% of signal','Approval'],names.slice(0,3).map((n,i)=>[n,num(D.z[i]),'<input aria-label="'+n+' Z-score" type="number" step="any" style="width:100px" value="'+zs[i].toFixed(5)+'" onchange="if(this.value!==\'\'&&Number.isFinite(+this.value))zs['+i+']=+this.value;render()">','<select aria-label="'+n+' thesis" onchange="theses['+i+']=this.value;render()">'+['Pending','Intact','Deteriorated'].map(t=>'<option '+(theses[i]===t?'selected':'')+'>'+t+'</option>').join('')+'</select>','<span class="pill">'+actions[i]+'</span>',m(preview[i].delta[i]),reason[i],lock?'100%':field('',tradeScale[i],'setAssetScale('+i+',this.value)',0),rowApproval(i,lock,total)]))+'<small>Approved transaction cost: '+m(fee)+' VND.</small>')+approvedImpact(h,a,delta,fee,lock)+method('<p>Signals are conditional recommendations, not orders. Z = residual of the historical log-price trend / residual standard deviation. Below initial Z: review thesis; intact may buy, deteriorated may exit. Initial Z ≤ Z &lt; +1: HOLD. +1 ≤ Z ≤ +2: review trim (20% holding at 100% trade scale); Z &gt; +2: review exit. Base buy signal = 3% NAV at 100% scale; manual scaling applies subject to remaining savings capacity and asset cap, adjusted for fees. Future Monte Carlo signals retain the base 3% rule. Stock cap 25%, gold cap and savings floor are scenario inputs; drift alone does not force trades. Goal Lock-in takes priority. Fee = 0.2% of risky trades.</p><p>Reserve = max(0, [goal − future contributions compounded at 4.5%] / (1.045)^(remaining months/12)). Coverage = net liquidation wealth / reserve. Future contributions enter savings each month. Meeting reserve is conditional on the assumed lock yield and future deposits.</p><p>Frontier uses 154 weekly simple returns, annual covariance = 52 × sample covariance; volatility multiplier scales risky SD, covariance scales by multiplier². The updated empirical matrix replaces the prior rounded construction covariance for scenario evaluation, not the approved initial allocation. Long-only, savings floor, asset caps, and normal 5% downside constraint R−1.645σ ≥ −15%. Reference allocation is not a mandatory trade. Scenario-adjusted covariance:</p>'+covHTML(covariance(stress.vol/100))+'<p>Expected return = wᵀμ; volatility = √(wᵀΣw). Required return solves the future-value equation with monthly end-period contributions. Projected wealth uses a constant effective annual return, not a guarantee. Monte Carlo uses 5,000 paired paths, 13-week jointly resampled centred shocks (4/4/5 weeks per decision month), fixed initial Z thresholds, conditional intact thesis for Pending/Intact, no new buys for Deteriorated. For horizons beyond 36 months, additional deterministic pseudorandom historical blocks are drawn. Lock yield 4.5%; costs included. Goal probability = fraction of terminal paths ≥ selected goal. P5/P50/P95 are empirical percentiles. All probabilities conditional, not promises.</p>')}
-let strategicMode='Savings-funded';
-function setStrategicMode(v){strategicMode=v;render()}
-function savingsTarget(a,R,C,req){
- const net=a.reduce((x,y)=>x+y,0),w=a.map(x=>x/net);
- const lo=[...w.slice(0,3),stress.floor/100],hi=[.25,.25,stress.gold/100,1];
- for(let i=0;i<3;i++)if(theses[i]==='Deteriorated')hi[i]=0;
- if(lo.some((x,i)=>x>hi[i]+1e-9)||lo.reduce((x,y)=>x+y,0)>1+1e-9)return null;
- if(!Number.isFinite(req))return null;
- const fr=frontier(R,C,lo,hi);
- return fr.length&&req<=fr[0].ret?fr[0]:optimise(req,R,C,lo,hi);
+function signalOptimization(h,a,lock,R,C,req){
+ const net=a.reduce((x,y)=>x+y,0),w=a.map(x=>x/net),signals=signalTrades(h,lock).actions;
+ const priority=signals.map((v,i)=>theses[i]!=='Intact'?0:v==='REVIEW BUY'?1:v==='HOLD'?2:0);
+ const current={w,ret:dot(w,R),vol:Math.sqrt(Math.max(0,variance(w,C))),holdings:a.slice(),fee:0};
+ if(lock||month>=stress.months||!Number.isFinite(req)||net<=0)return {priority,signals,opt:null,status:lock?'LOCK-IN':'NO FEASIBLE TARGET'};
+ if(current.ret>=req-1e-8)return {priority,signals,opt:current,status:'RETURN TARGET MET'};
+ // Optimize final weights conditional on estimated additional buy fees; iterate to consistency.
+ function stage(level){
+  let fee=0, best=null;
+  for(let t=0;t<15;t++){
+   const n=net-fee,lo=[...a.slice(0,3).map(x=>x/n),stress.floor/100],hi=[.25,.25,stress.gold/100,1];
+   for(let i=0;i<3;i++)if(!priority[i]||priority[i]>level||R[i]<=R[3])hi[i]=lo[i];
+   for(let i=0;i<3;i++)if(lo[i]>hi[i]&&a[i]/net<=hi[i]+.001)hi[i]=lo[i];
+   if(lo.some((x,i)=>x>hi[i]+1e-8)||lo.reduce((x,y)=>x+y,0)>1+1e-8)return null;
+   const q=required(n/1e6,stress.contribution,stress.months-month,stress.target);
+   let maxW=lo.slice(),left=1-lo.reduce((x,y)=>x+y,0);
+   for(const i of [0,1,2,3].sort((i,j)=>R[j]-R[i])){let d=Math.min(left,hi[i]-lo[i]);maxW[i]+=d;left-=d;}
+   if(left>1e-8)return null;
+   let maxRet=dot(maxW,R),o=optimise(Math.min(q,maxRet),R,C,lo,hi);
+   if(!o){const f=frontier(R,C,lo,hi);o=f.filter(x=>x.ret<=q+1e-8).pop();}
+   if(!o)return null;
+   let holdings=o.w.map(x=>x*n),newFee=.002*holdings.slice(0,3).reduce((sum,x,i)=>sum+Math.max(0,x-a[i]),0);
+   best={...o,holdings,fee:newFee,required:q};
+   if(Math.abs(newFee-fee)<.01)break;
+   fee=newFee;
+  }
+  return best;
+ }
+ let buy=stage(1);
+ if(buy&&buy.ret>=buy.required-1e-7)return {priority,signals,opt:buy,status:'BUY PRIORITY'};
+ // Exhaust the useful BUY capacity first; HOLD only fills the remaining gap.
+ let seed=buy;
+ if(seed&&seed.ret>current.ret+1e-8){
+  const previous=a;
+  a=seed.holdings;
+  const extra=signalOptimizationHold(a,R,C);
+  a=previous;
+  if(extra&&extra.ret>seed.ret+1e-8){extra.fee+=seed.fee;return {priority,signals,opt:extra,status:extra.ret>=extra.required-1e-7?'BUY + HOLD PRIORITY':'RETURN SHORTFALL'};}
+ }
+ const hold=seed&&seed.ret>current.ret+1e-8?seed:stage(2);
+ const opt=hold&&hold.ret>current.ret+1e-8?hold:current;
+ return {priority,signals,opt,status:opt.ret>=(opt.required??req)-1e-7?'HOLD PRIORITY':opt===current?'WAIT FOR BUY OPPORTUNITY':'RETURN SHORTFALL'};
+ function signalOptimizationHold(base,R,C){
+  const N=base.reduce((x,y)=>x+y,0);let fee=0,o;
+  for(let t=0;t<15;t++){
+   const n=N-fee,lo=[...base.slice(0,3).map(x=>x/n),stress.floor/100],hi=[.25,.25,stress.gold/100,1];
+   for(let i=0;i<3;i++)if(priority[i]!==2||R[i]<=R[3])hi[i]=lo[i];
+   for(let i=0;i<3;i++)if(lo[i]>hi[i]&&a[i]/net<=hi[i]+.001)hi[i]=lo[i];
+   if(lo.some((x,i)=>x>hi[i]+1e-8)||lo.reduce((x,y)=>x+y,0)>1+1e-8)return null;
+   const q=required(n/1e6,stress.contribution,stress.months-month,stress.target);
+   let maxW=lo.slice(),left=1-lo.reduce((x,y)=>x+y,0);
+   for(const i of [0,1,2,3].sort((i,j)=>R[j]-R[i])){let d=Math.max(0,Math.min(left,hi[i]-lo[i]));maxW[i]+=d;left-=d;}
+   if(left>1e-8)return null;
+   o=optimise(Math.min(q,dot(maxW,R)),R,C,lo,hi);
+   if(!o)return null;
+   let holdings=o.w.map(x=>x*n),newFee=.002*holdings.slice(0,3).reduce((sum,x,i)=>sum+Math.max(0,x-base[i]),0);
+   if(Math.abs(newFee-fee)<.01)return {...o,holdings,fee:newFee,required:q};
+   fee=newFee;
+  }return null;
+ }
 }
-function strategicReview(h,a,lock,R,C,req,reqAfter,opt,current,proposed){
- const total=h.reduce((x,y)=>x+y,0),net=a.reduce((x,y)=>x+y,0),gap=req-current.ret,afterGap=reqAfter-proposed.ret;
- if(lock||req===null)return panel('Strategic Rebalancing','<p class="muted">'+(lock?'Goal Lock-in overrides strategic rebalancing.':'Investment horizon ended; review the funding outcome.')+'</p>');
- const floor=stress.floor/100,shortfall=Math.max(0,floor*total-h[3]),breach=shortfall>.01||h[0]>.25*total+.01||h[1]>.25*total+.01||h[2]>stress.gold/100*total+.01||current.ret-1.645*current.vol<-.15;
- const modeControl='<div class="row"><label>Rebalancing mode'+dropdown(['Savings-funded','Full optimization'],strategicMode,'setStrategicMode')+'</label></div><p class="muted">'+(strategicMode==='Savings-funded'?'Preserve risky holdings after tactical signals; fund additional purchases only from available savings.':'Unrestricted strategic reference within portfolio constraints; not a sell instruction.')+'</p>';
- if(strategicMode==='Savings-funded')opt=savingsTarget(a,R,C,reqAfter);
- const need=gap>1e-5||breach||afterGap>1e-5, status=!need?'ON TRACK':!opt?'NO FEASIBLE TARGET':afterGap<=1e-5&&!breach?'SIGNALS COVER RETURN GAP':'REVIEW STRATEGIC REBALANCING';
- let body=modeControl+metrics([['Strategic status',status],['Current return gap',Number.isFinite(gap)?((gap*100).toFixed(2)+' pp'):'Infeasible','Required minus expected'],['After tactical signals',Number.isFinite(afterGap)?((afterGap*100).toFixed(2)+' pp'):'Infeasible'],['Savings floor shortfall',m(shortfall)]]);
- if(!need)return panel('Strategic Rebalancing',body+'');
- if(!opt)return panel('Strategic Rebalancing',body+'<p class="notice">No feasible target in the selected mode. Review the goal, contribution, horizon or constraints; Full optimization is available for comparison only.</p>');
- const desired=opt.w.map(x=>x*net);
- body+=metrics([['Strategic expected return',pct(opt.ret)],['Strategic volatility',pct(opt.vol)]]);
- body+=table(['Asset','Current weight','Strategic target','Target holdings (VND m)','Indicative adjustment (VND m)','Z-score trade now (VND m)','Remaining adjustment (VND m)','Execution review'],names.map((n,i)=>{
-  const d=desired[i]-h[i],left=desired[i]-a[i],now=a[i]-h[i];
-  let review=i===3?'Funding / cash balance':Math.abs(left)<1e3?'Near target':left>0?(theses[i]!=='Intact'?'Wait: thesis not confirmed':zs[i]>=D.z[i]?'Wait: buy Z-score not met':'Stage: buy limits / review'):(zs[i]>=1||theses[i]==='Deteriorated'?'Review reduction':'Wait: sell signal not met');
-  return [n,pct(h[i]/total),pct(opt.w[i]),m(desired[i]),m(d),m(now),m(left),review]
- }));
- return panel('Strategic Rebalancing',body);
+function strategicReview(h,a,lock,R,C,req,reqAfter,unused,current,proposed){
+ const result=signalOptimization(h,a,lock,R,C,reqAfter),opt=result.opt,net=a.reduce((x,y)=>x+y,0);
+ let body=metrics([['Allocation status',result.status],['Current return gap',Number.isFinite(req)?((req-current.ret)*100).toFixed(2)+' pp':'—'],['After approved signals',Number.isFinite(reqAfter)?((reqAfter-proposed.ret)*100).toFixed(2)+' pp':'—']]);
+ if(!opt)return panel('Signal-Based Portfolio Optimization',body);
+ body+=metrics([['Optimized expected return',pct(opt.ret)],['Optimized volatility',pct(opt.vol)],['Remaining return shortfall',Math.max(0,((opt.required??reqAfter)-opt.ret)*100).toFixed(2)+' pp'],['Estimated additional fees',m(opt.fee)]]);
+ body+=table(['Asset','Z-score signal','Post-trade weight','Allocation priority','Optimized weight','Additional allocation (VND m)','Reason'],names.map((n,i)=>[n,i===3?'—':result.signals[i],pct(a[i]/net),i===3?'Funding':result.priority[i]===1?'1 · BUY':result.priority[i]===2?'2 · HOLD':'Excluded',pct(opt.w[i]),m(opt.holdings[i]-a[i]),i===3?'Savings funding':result.priority[i]===1?'Buy priority':result.priority[i]===2?'Fallback only':'No additional capital']));
+ return panel('Signal-Based Portfolio Optimization',body+'<small>Additional allocations are scenario suggestions only. Trade impact includes approved tactical trades only. Existing positions may drift slightly above caps due to fees; no additional purchase is made into those positions. Signals reflect the current review, not a historical trade ledger.</small>');
 }
 function tradeImpact(h,a,delta,fee,lock){const total=h.reduce((x,y)=>x+y,0),net=a.reduce((x,y)=>x+y,0);if(total<=0||net<=0)return '';
 const R=mu.map((x,i)=>i===3?stress.savings/100:x*stress.mult/100),C=covariance(stress.vol/100),lo=[0,0,0,stress.floor/100],hi=[.25,.25,stress.gold/100,1],w=h.map(x=>x/total),p=a.map(x=>x/net),hiAfter=hi.map((x,i)=>i<3&&theses[i]==='Deteriorated'?0:x);
 const current={ret:dot(w,R),vol:Math.sqrt(Math.max(0,variance(w,C)))},proposed={ret:lock?.045:dot(p,R),vol:Math.sqrt(Math.max(0,variance(p,C)))},k=stress.months-month,req=k?required(total/1e6,stress.contribution,k,stress.target):null,reqAfter=k?required(net/1e6,stress.contribution,k,stress.target):null;
 const base=frontier(mu,covariance(1),[0,0,0,.4],[.25,.25,.15,1]),fr=frontier(R,C,lo,hiAfter);
-const opt=reqAfter!==null&&Number.isFinite(reqAfter)?(fr.length&&reqAfter<=fr[0].ret?fr[0]:optimise(reqAfter,R,C,lo,hiAfter)):null;
-const series=[{name:'Baseline',data:base.map(o=>[o.vol*100,o.ret*100]),color:'#8297aa',dash:true},{name:'Scenario',data:fr.map(o=>[o.vol*100,o.ret*100]),color:'#4dd4ba'},{name:'Current Portfolio',data:[[current.vol*100,current.ret*100]],color:'#b5c4d1',dots:true},{name:'Proposed Portfolio',data:[[proposed.vol*100,proposed.ret*100]],color:'#e4bb65',dots:true}];if(opt)series.push({name:'Optimal Reference Portfolio',data:[[opt.vol*100,opt.ret*100]],color:'#55cfbc',dots:true,outline:true});
+const opt=signalOptimization(h,a,lock,R,C,reqAfter).opt;
+const series=[{name:'Baseline',data:base.map(o=>[o.vol*100,o.ret*100]),color:'#8297aa',dash:true},{name:'Scenario (unrestricted reference)',data:fr.map(o=>[o.vol*100,o.ret*100]),color:'#4dd4ba'},{name:'Current Portfolio',data:[[current.vol*100,current.ret*100]],color:'#b5c4d1',dots:true},{name:'Proposed Portfolio',data:[[proposed.vol*100,proposed.ret*100]],color:'#e4bb65',dots:true}];if(opt)series.push({name:'Signal-Based Allocation',data:[[opt.vol*100,opt.ret*100]],color:'#55cfbc',dots:true,outline:true});
 window.tradeSnapshot={h,a,lock,delta,R};
 const retLabel=x=>x===null?'Horizon end':Number.isFinite(x)?pct(x):'Infeasible',project=(cap,ret)=>bn(future(cap/1e6,stress.contribution,k,ret)*1e6);
-return '<div class="section">'+strategicReview(h,a,lock,R,C,req,reqAfter,opt,current,proposed)+'</div><div class="section">'+panel('Portfolio Impact Assessment',metrics([['Required return · remaining',retLabel(req),'After fee: '+retLabel(reqAfter)],['Expected return',pct(proposed.ret),'Current: '+pct(current.ret)],['Annual volatility',pct(proposed.vol),'Current: '+pct(current.vol)],['Reference return',opt?pct(opt.ret):'—',opt?'Volatility: '+pct(opt.vol):'']])+(!opt&&k>0?'<p class="notice">No reference allocation meets the required return under these assumptions and constraints. Review client inputs and risk capacity.</p>':'')+two(panel('Efficient Frontier · Baseline vs Scenario',line(series,{xlabel:'Annual volatility (%)',ylabel:'Expected return (%)',percent:true,target:reqAfter!==null&&Number.isFinite(reqAfter)&&reqAfter<.5&&reqAfter>0?reqAfter*100:null})),panel('Portfolio Comparison',table(['Asset','Current','Proposed','Optimal reference','Expected return'],names.map((n,i)=>[n,pct(w[i]),pct(p[i]),opt?pct(opt.w[i]):'—',pct(R[i])]))+table(['Projected wealth','Value'],[['Current',project(total,current.ret)],['Proposed',project(net,proposed.ret)],['Optimal reference',opt?project(net,opt.ret):'—']]))))+'</div>'+
+return '<div class="section">'+strategicReview(h,a,lock,R,C,req,reqAfter,opt,current,proposed)+'</div><div class="section">'+panel('Portfolio Impact Assessment',metrics([['Required return · remaining',retLabel(req),'After fee: '+retLabel(reqAfter)],['Expected return',pct(proposed.ret),'Current: '+pct(current.ret)],['Annual volatility',pct(proposed.vol),'Current: '+pct(current.vol)],['Reference return',opt?pct(opt.ret):'—',opt?'Volatility: '+pct(opt.vol):'']])+(!opt&&k>0?'<p class="notice">No reference allocation meets the required return under these assumptions and constraints. Review client inputs and risk capacity.</p>':'')+two(panel('Efficient Frontier · Baseline vs Scenario',line(series,{xlabel:'Annual volatility (%)',ylabel:'Expected return (%)',percent:true,target:reqAfter!==null&&Number.isFinite(reqAfter)&&reqAfter<.5&&reqAfter>0?reqAfter*100:null})),panel('Portfolio Comparison',table(['Asset','Current','Proposed','Signal-based allocation','Expected return'],names.map((n,i)=>[n,pct(w[i]),pct(p[i]),opt?pct(opt.w[i]):'—',pct(R[i])]))+table(['Projected wealth','Value'],[['Current',project(total,current.ret)],['Proposed',project(net,proposed.ret)],['Signal-based allocation',opt?project(net-opt.fee,opt.ret):'—']]))))+'</div>'+
 '<div class="section">'+panel('Goal Attainment · Trade Impact','<div id="tradeMC" aria-live="polite"><p class="muted">Calculating 5,000 paired simulations…</p></div><button onclick="runTradeMC()">Run again</button>')+'</div>'}
 function mcResults(stats,results){const change=(stats[1][0]-stats[0][0])*100,lo=Math.min(stress.target*1e6,...results[0],...results[1]),hi=Math.max(stress.target*1e6,...results[0],...results[1]),span=Math.max(1,hi-lo),bins=45,counts=results.map(arr=>{let c=Array(bins).fill(0);arr.forEach(v=>c[Math.min(bins-1,Math.floor((v-lo)/span*bins))]++);return c}),max=Math.max(1,...counts.flat()),x=v=>65+680*(v-lo)/span,y=v=>220-180*v/max,target=x(stress.target*1e6);
 let hist='<svg class="chart" viewBox="0 0 780 265" aria-label="Terminal wealth distribution">';
